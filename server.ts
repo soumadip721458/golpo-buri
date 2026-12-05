@@ -431,12 +431,14 @@ async function startServer() {
       }
 
       const trimmedText = text.trim().slice(0, 1200);
+      const basePersona =
+        "Consistent warm, gentle, affectionate elderly Bengali grandmother storyteller (Golpo Buri) with a soft, soothing female voice and relaxed bedtime-story pacing";
       const style =
         mode === "lesson"
-          ? "Warm, heartfelt, wise grandmother storyteller gently sharing a memorable life lesson at the end of a story, speaking clearly and affectionately"
+          ? `${basePersona}, sharing a heartfelt chapter moral calmly and lovingly`
           : mode === "explanation"
-            ? "Warm, gentle, affectionate grandmother storyteller speaking slowly, clearly, and expressively"
-            : "Calm, clear, expressive audiobook narrator with a warm literary tone";
+            ? `${basePersona}, explaining ideas simply and patiently with gentle warmth`
+            : `${basePersona}, narrating a storybook passage smoothly and clearly`;
 
       const response = await withRetry(() =>
         ttsAi.models.generateContent({
@@ -456,6 +458,7 @@ async function startServer() {
             responseModalities: ["AUDIO"],
             speechConfig: {
               voiceConfig: {
+                // Locked warm female storyteller voice for Golpo Buri
                 prebuiltVoiceConfig: { voiceName: "Kore" },
               },
             },

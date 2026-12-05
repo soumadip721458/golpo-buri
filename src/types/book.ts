@@ -1,8 +1,7 @@
 export type ReadingTheme = "sepia" | "light" | "dark";
 export type ExplanationLanguage = "bengali" | "english" | "hinglish";
 export type AudioSource = "original" | "explanation" | "lesson";
-export type VoiceEngine = "gemini" | "browser";
-export type PlaybackSpeed = 0.75 | 1 | 1.25 | 1.5;
+export type PlaybackSpeed = 0.75 | 0.95 | 1 | 1.25 | 1.5;
 
 export interface BookStep {
   id: string;

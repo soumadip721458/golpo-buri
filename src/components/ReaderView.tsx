@@ -27,7 +27,6 @@ import type {
   ReadingTheme,
   SavedNote,
   StepExplanation,
-  VoiceEngine,
 } from "../types/book";
 import {
   buildChapterLessonSpokenItems,
@@ -47,7 +46,6 @@ interface ReaderViewProps {
   language: ExplanationLanguage;
   fontSize: number;
   speed: PlaybackSpeed;
-  voiceEngine: VoiceEngine;
   explanation: StepExplanation | null;
   isExplainLoading: boolean;
   explainError: string | null;
@@ -62,7 +60,6 @@ interface ReaderViewProps {
   onLanguageChange: (language: ExplanationLanguage) => void;
   onFontSizeChange: (size: number) => void;
   onSpeedChange: (speed: PlaybackSpeed) => void;
-  onVoiceEngineChange: (engine: VoiceEngine) => void;
   onBackToLibrary: () => void;
   onStepChange: (nextIndex: number) => void;
   onToggleStepComplete: (stepId: string, forceComplete?: boolean) => void;
@@ -89,7 +86,6 @@ export function ReaderView({
   language,
   fontSize,
   speed,
-  voiceEngine,
   explanation,
   isExplainLoading,
   explainError,
@@ -104,7 +100,6 @@ export function ReaderView({
   onLanguageChange,
   onFontSizeChange,
   onSpeedChange,
-  onVoiceEngineChange,
   onBackToLibrary,
   onStepChange,
   onToggleStepComplete,
@@ -274,7 +269,6 @@ export function ReaderView({
     source: audioSource,
     language,
     speed,
-    voiceEngine,
     onComplete: () => {
       if (currentStep && audioSource === "original") {
         onToggleStepComplete(currentStep.id, true);
@@ -1067,7 +1061,6 @@ export function ReaderView({
         source={audioSource}
         hasExplanation={Boolean(explanation)}
         hasChapterLesson={Boolean(chapterLesson)}
-        voiceEngine={voiceEngine}
         speed={speed}
         isPlaying={readAloud.isPlaying}
         isLoadingAudio={readAloud.isLoadingAudio}
@@ -1077,10 +1070,6 @@ export function ReaderView({
         canNextStep={stepIndex < totalSteps - 1}
         error={readAloud.error}
         onSourceChange={handleSourceChange}
-        onVoiceEngineChange={(engine) => {
-          readAloud.stop();
-          onVoiceEngineChange(engine);
-        }}
         onSpeedChange={onSpeedChange}
         onTogglePlay={() => {
           if (audioSource === "explanation" && !explanation && !isExplainLoading) {

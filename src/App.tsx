@@ -8,7 +8,6 @@ import type {
   ReadingTheme,
   SavedNote,
   StepExplanation,
-  VoiceEngine,
 } from "./types/book";
 import { SAMPLE_BOOKS } from "./data/sampleBooks";
 import { idbGet, idbSet } from "./utils/bookStorage";
@@ -70,8 +69,7 @@ export default function App() {
   const [fontSize, setFontSize] = useState<number>(() =>
     loadPref<number>(STORAGE_KEYS.fontSize, 18)
   );
-  const [speed, setSpeed] = useState<PlaybackSpeed>(1);
-  const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>("gemini");
+  const [speed, setSpeed] = useState<PlaybackSpeed>(0.95);
 
   // Cached explanations keyed by `${bookId}::${stepId}::${language}`
   const [explanationsMap, setExplanationsMap] = useState<Record<string, StepExplanation>>({});
@@ -689,7 +687,6 @@ export default function App() {
           language={language}
           fontSize={fontSize}
           speed={speed}
-          voiceEngine={voiceEngine}
           explanation={activeExplanation}
           isExplainLoading={isExplainLoading}
           explainError={explainError}
@@ -704,7 +701,6 @@ export default function App() {
           onLanguageChange={setLanguage}
           onFontSizeChange={setFontSize}
           onSpeedChange={setSpeed}
-          onVoiceEngineChange={setVoiceEngine}
           onBackToLibrary={() => setActiveView("library")}
           onStepChange={handleStepChange}
           onToggleStepComplete={handleToggleStepComplete}

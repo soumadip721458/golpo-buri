@@ -7,13 +7,12 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import type { AudioSource, PlaybackSpeed, VoiceEngine } from "../types/book";
+import type { AudioSource, PlaybackSpeed } from "../types/book";
 
 interface AudioPlayerBarProps {
   source: AudioSource;
   hasExplanation: boolean;
   hasChapterLesson: boolean;
-  voiceEngine: VoiceEngine;
   speed: PlaybackSpeed;
   isPlaying: boolean;
   isLoadingAudio: boolean;
@@ -23,7 +22,6 @@ interface AudioPlayerBarProps {
   canNextStep: boolean;
   error: string | null;
   onSourceChange: (source: AudioSource) => void;
-  onVoiceEngineChange: (engine: VoiceEngine) => void;
   onSpeedChange: (speed: PlaybackSpeed) => void;
   onTogglePlay: () => void;
   onPrevStep: () => void;
@@ -31,13 +29,12 @@ interface AudioPlayerBarProps {
   onDismissError: () => void;
 }
 
-const SPEED_OPTIONS: PlaybackSpeed[] = [0.75, 1, 1.25, 1.5];
+const SPEED_OPTIONS: PlaybackSpeed[] = [0.75, 0.95, 1, 1.25, 1.5];
 
 export function AudioPlayerBar({
   source,
   hasExplanation,
   hasChapterLesson,
-  voiceEngine,
   speed,
   isPlaying,
   isLoadingAudio,
@@ -47,7 +44,6 @@ export function AudioPlayerBar({
   canNextStep,
   error,
   onSourceChange,
-  onVoiceEngineChange,
   onSpeedChange,
   onTogglePlay,
   onPrevStep,
@@ -79,7 +75,7 @@ export function AudioPlayerBar({
         />
       </div>
 
-      {/* Inline error toast if TTS encounters an issue */}
+      {/* Inline error toast if audio encounters an issue */}
       {error && (
         <div
           role="alert"
@@ -90,22 +86,7 @@ export function AudioPlayerBar({
             color: "var(--gb-ink)",
           }}
         >
-          <div className="flex flex-wrap items-center gap-2">
-            <span>{error}</span>
-            {voiceEngine === "gemini" && (
-              <button
-                type="button"
-                onClick={() => {
-                  onDismissError();
-                  onVoiceEngineChange("browser");
-                }}
-                className="underline font-semibold cursor-pointer"
-                style={{ color: "var(--gb-accent)" }}
-              >
-                Switch to Browser Voice
-              </button>
-            )}
-          </div>
+          <span>{error}</span>
           <button
             type="button"
             onClick={onDismissError}
@@ -245,8 +226,8 @@ export function AudioPlayerBar({
           </span>
         </div>
 
-        {/* Right: Speed Selector (0.75x, 1x, 1.25x, 1.5x) & Voice Engine Toggle */}
-        <div className="flex items-center gap-2">
+        {/* Right: Speed Selector (0.75x, 0.95x default, 1x, 1.25x, 1.5x) & Locked Voice Badge */}
+        <div className="flex items-center gap-2.5">
           <div
             className="inline-flex items-center gap-0.5 rounded-lg p-0.5"
             style={{ backgroundColor: "var(--gb-surface-muted)" }}
@@ -260,6 +241,7 @@ export function AudioPlayerBar({
                   key={opt}
                   type="button"
                   onClick={() => onSpeedChange(opt)}
+                  title={opt === 0.95 ? "Relaxed storyteller default speed (0.95x)" : `${opt}x speed`}
                   className="rounded-md px-2 py-1 text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer"
                   style={{
                     backgroundColor: active ? "var(--gb-surface)" : "transparent",
@@ -272,23 +254,17 @@ export function AudioPlayerBar({
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={() => onVoiceEngineChange(voiceEngine === "gemini" ? "browser" : "gemini")}
-            title={
-              voiceEngine === "gemini"
-                ? "Using Golpo Buri AI natural voice. Click to switch to instant browser voice."
-                : "Using instant browser voice. Click to switch to Golpo Buri AI natural voice."
-            }
-            className="hidden lg:inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+          <span
+            title="Consistent warm grandmotherly storyteller voice locked across all chapters, explanations, and lessons"
+            className="hidden lg:inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap"
             style={{
               borderColor: "var(--gb-border)",
-              color: "var(--gb-ink-secondary)",
               backgroundColor: "var(--gb-canvas)",
+              color: "var(--gb-ink-secondary)",
             }}
           >
-            {voiceEngine === "gemini" ? "AI Voice" : "Browser Voice"}
-          </button>
+            🎙️ Golpo Buri&rsquo;s Voice (Locked)
+          </span>
         </div>
       </div>
     </div>
