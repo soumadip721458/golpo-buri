@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   Book,
   ChapterLesson,
@@ -18,6 +18,10 @@ import {
   getLocalDateKey,
   syncBookDailyProgress,
 } from "./utils/chapters";
+import {
+  hasAnyExplanationContent,
+  parseStreamingExplanation,
+} from "./utils/streamExplanationParser";
 import { Header, type ActiveView } from "./components/Header";
 import { LibraryView } from "./components/LibraryView";
 import { ReaderView } from "./components/ReaderView";
@@ -73,8 +77,13 @@ export default function App() {
 
   // Cached explanations keyed by `${bookId}::${stepId}::${language}`
   const [explanationsMap, setExplanationsMap] = useState<Record<string, StepExplanation>>({});
+  const [streamingExplanation, setStreamingExplanation] = useState<{
+    key: string;
+    explanation: StepExplanation;
+  } | null>(null);
   const [isExplainLoading, setIsExplainLoading] = useState(false);
   const [explainError, setExplainError] = useState<string | null>(null);
+  const explainAbortRef = useRef<AbortController | null>(null);
 
   // Cached chapter lessons keyed by `${bookId}::${chapterTitle}::${language}`
   const [chapterLessonsMap, setChapterLessonsMap] = useState<Record<string, ChapterLesson>>({});
@@ -180,9 +189,15 @@ export default function App() {
 
   const activeExplanationKey =
     activeBook && activeStep ? `${activeBook.id}::${activeStep.id}::${language}` : "";
-  const activeExplanation = activeExplanationKey
-    ? explanationsMap[activeExplanationKey] || null
-    : null;
+  const isExplainStreaming = Boolean(
+    isExplainLoading && streamingExplanation && streamingExplanation.key === activeExplanationKey
+  );
+  const activeExplanation =
+    streamingExplanation && streamingExplanation.key === activeExplanationKey
+      ? streamingExplanation.explanation
+      : activeExplanationKey
+        ? explanationsMap[activeExplanationKey] || null
+        : null;
 
   const activeChapterLessonKey =
     activeBook && activeStep ? `${activeBook.id}::${activeStep.chapterTitle}::${language}` : "";
@@ -328,6 +343,9 @@ export default function App() {
   const handleStepChange = useCallback(
     (nextIndex: number) => {
       if (!activeBook) return;
+      explainAbortRef.current?.abort();
+      setStreamingExplanation(null);
+      setIsExplainLoading(false);
       setExplainError(null);
       setChapterLessonError(null);
       setBooks((prev) =>
@@ -480,46 +498,131 @@ export default function App() {
         return;
       }
 
+      explainAbortRef.current?.abort();
+      const controller = new AbortController();
+      explainAbortRef.current = controller;
+
       setIsExplainLoading(true);
       setExplainError(null);
+      setStreamingExplanation(null);
+
+      const requestBody = JSON.stringify({
+        bookTitle: activeBook.title,
+        chapterTitle: `${activeStep.chapterTitle} — ${activeStep.title}`,
+        stepText: activeStep.text,
+        language: targetLang,
+      });
+
       try {
-        const res = await fetch("/api/explain", {
+        const res = await fetch("/api/explain-stream", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            bookTitle: activeBook.title,
-            chapterTitle: `${activeStep.chapterTitle} — ${activeStep.title}`,
-            stepText: activeStep.text,
-            language: targetLang,
-          }),
+          body: requestBody,
+          signal: controller.signal,
         });
 
-        const data = (await res.json().catch(() => ({}))) as {
-          explanation?: Omit<StepExplanation, "language" | "generatedAt">;
-          language?: ExplanationLanguage;
-          error?: string;
-        };
-
-        if (!res.ok || !data.explanation) {
-          throw new Error(data.error || "Could not get Golpo Buri's explanation right now.");
+        if (!res.ok || !res.body) {
+          // Graceful fallback to standard JSON endpoint if streaming is unavailable
+          const fallbackRes = await fetch("/api/explain", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: requestBody,
+            signal: controller.signal,
+          });
+          const data = (await fallbackRes.json().catch(() => ({}))) as {
+            explanation?: Omit<StepExplanation, "language" | "generatedAt">;
+            language?: ExplanationLanguage;
+            error?: string;
+          };
+          if (!fallbackRes.ok || !data.explanation) {
+            throw new Error(data.error || "Could not get Golpo Buri's explanation right now.");
+          }
+          const fullExplanation: StepExplanation = {
+            ...data.explanation,
+            language: data.language || targetLang,
+            generatedAt: Date.now(),
+          };
+          setExplanationsMap((prev) => ({ ...prev, [cacheKey]: fullExplanation }));
+          return;
         }
 
-        const fullExplanation: StepExplanation = {
-          ...data.explanation,
-          language: data.language || targetLang,
-          generatedAt: Date.now(),
-        };
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let sseBuffer = "";
+        let accumulatedText = "";
+        let finalLang: ExplanationLanguage = targetLang;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (controller.signal.aborted) return;
+
+          sseBuffer += decoder.decode(value, { stream: true });
+          const events = sseBuffer.split("\n\n");
+          sseBuffer = events.pop() || "";
+
+          for (const rawEvent of events) {
+            const dataLine = rawEvent
+              .split("\n")
+              .find((l) => l.startsWith("data:"));
+            if (!dataLine) continue;
+
+            const jsonPayload = dataLine.slice(5).trim();
+            if (!jsonPayload) continue;
+
+            let parsedEvent: { chunk?: string; done?: boolean; language?: ExplanationLanguage; error?: string };
+            try {
+              parsedEvent = JSON.parse(jsonPayload) as {
+                chunk?: string;
+                done?: boolean;
+                language?: ExplanationLanguage;
+                error?: string;
+              };
+            } catch {
+              continue;
+            }
+
+            if (parsedEvent.error) {
+              throw new Error(parsedEvent.error);
+            }
+
+            if (parsedEvent.chunk) {
+              accumulatedText += parsedEvent.chunk;
+              const liveParsed = parseStreamingExplanation(accumulatedText, targetLang);
+              setStreamingExplanation({ key: cacheKey, explanation: liveParsed });
+            }
+
+            if (parsedEvent.done && parsedEvent.language) {
+              finalLang = parsedEvent.language;
+            }
+          }
+        }
+
+        if (controller.signal.aborted) return;
+
+        const finalParsed = parseStreamingExplanation(accumulatedText, finalLang);
+        if (!hasAnyExplanationContent(finalParsed)) {
+          throw new Error("Golpo Buri returned an empty explanation. Please try again.");
+        }
 
         setExplanationsMap((prev) => ({
           ...prev,
-          [cacheKey]: fullExplanation,
+          [cacheKey]: {
+            ...finalParsed,
+            generatedAt: Date.now(),
+          },
         }));
+        setStreamingExplanation(null);
       } catch (err) {
+        if (controller.signal.aborted) return;
+        setStreamingExplanation(null);
         setExplainError(
           err instanceof Error ? err.message : "Failed to reach Golpo Buri. Please try again."
         );
       } finally {
-        setIsExplainLoading(false);
+        if (!controller.signal.aborted) {
+          setIsExplainLoading(false);
+        }
       }
     },
     [activeBook, activeStep, explanationsMap, language]
@@ -689,6 +792,7 @@ export default function App() {
           speed={speed}
           explanation={activeExplanation}
           isExplainLoading={isExplainLoading}
+          isExplainStreaming={isExplainStreaming}
           explainError={explainError}
           chapterLesson={activeChapterLesson}
           isChapterLessonLoading={isChapterLessonLoading}

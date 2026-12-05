@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { CalendarDays, FileText, Loader2, Upload, X } from "lucide-react";
 import type { Book, BookStep } from "../types/book";
 import { createInitialDailyConfig } from "../utils/chapters";
+import { parseFileLocally, parsePastedTextLocally } from "../utils/localDocumentParser";
 
 interface UploadBookModalProps {
   isOpen: boolean;
@@ -63,25 +64,29 @@ export function UploadBookModal({ isOpen, onClose, onBookCreated }: UploadBookMo
     setError(null);
     setIsProcessing(true);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-
-      const res = await fetch("/api/parse-file", {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = (await res.json().catch(() => ({}))) as ParseApiResponse;
-      if (!res.ok || !data.steps) {
-        throw new Error(data.error || "Could not process this file. Please try another PDF, EPUB, or TXT.");
-      }
-
-      const newBook = buildBook(data);
+      // Parse PDF, EPUB, and TXT locally in the browser for instant (<1s) loading with zero AI calls
+      const parsed = await parseFileLocally(file);
+      const newBook = buildBook(parsed);
       setSelectedFile(null);
       onBookCreated(newBook);
       onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to upload file.");
+    } catch (localErr) {
+      // Fallback to server parser only if browser PDF/EPUB parsing hits an edge case
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        const res = await fetch("/api/parse-file", { method: "POST", body: formData });
+        const data = (await res.json().catch(() => ({}))) as ParseApiResponse;
+        if (!res.ok || !data.steps) {
+          throw new Error(data.error || (localErr instanceof Error ? localErr.message : "Could not read this file."));
+        }
+        const newBook = buildBook(data);
+        setSelectedFile(null);
+        onBookCreated(newBook);
+        onClose();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to parse file.");
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -97,22 +102,9 @@ export function UploadBookModal({ isOpen, onClose, onBookCreated }: UploadBookMo
 
     setIsProcessing(true);
     try {
-      const res = await fetch("/api/parse-text", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: pasteTitle.trim() || "My Reading Chapter",
-          author: pasteAuthor.trim() || "Personal Text",
-          text: pasteText,
-        }),
-      });
-
-      const data = (await res.json().catch(() => ({}))) as ParseApiResponse;
-      if (!res.ok || !data.steps) {
-        throw new Error(data.error || "Could not split the pasted text.");
-      }
-
-      const newBook = buildBook(data);
+      // Instant local chunking without network delay
+      const parsed = parsePastedTextLocally(pasteText, pasteTitle, pasteAuthor);
+      const newBook = buildBook(parsed);
       setPasteTitle("");
       setPasteAuthor("");
       setPasteText("");

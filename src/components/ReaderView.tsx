@@ -48,6 +48,7 @@ interface ReaderViewProps {
   speed: PlaybackSpeed;
   explanation: StepExplanation | null;
   isExplainLoading: boolean;
+  isExplainStreaming: boolean;
   explainError: string | null;
   chapterLesson: ChapterLesson | null;
   isChapterLessonLoading: boolean;
@@ -88,6 +89,7 @@ export function ReaderView({
   speed,
   explanation,
   isExplainLoading,
+  isExplainStreaming,
   explainError,
   chapterLesson,
   isChapterLessonLoading,
@@ -230,14 +232,26 @@ export function ReaderView({
     [chapterLesson]
   );
 
-  const activeSentences = useMemo(() => {
+  const activeSpokenChunks = useMemo(() => {
     if (audioSource === "lesson") {
-      return lessonSpokenItems.map((item) => item.text);
+      return lessonSpokenItems.map((item) => ({
+        text: item.text,
+        pauseAfterMs: item.pauseAfterMs,
+        isParagraphEnd: item.isParagraphEnd,
+      }));
     }
     if (audioSource === "explanation") {
-      return explanationSpokenItems.map((item) => item.text);
+      return explanationSpokenItems.map((item) => ({
+        text: item.text,
+        pauseAfterMs: item.pauseAfterMs,
+        isParagraphEnd: item.isParagraphEnd,
+      }));
     }
-    return originalSegmented.flat.map((item) => item.text);
+    return originalSegmented.flat.map((item) => ({
+      text: item.text,
+      pauseAfterMs: item.pauseAfterMs,
+      isParagraphEnd: item.isParagraphEnd,
+    }));
   }, [audioSource, explanationSpokenItems, lessonSpokenItems, originalSegmented.flat]);
 
   const triggerChapterLesson = (
@@ -265,7 +279,7 @@ export function ReaderView({
   };
 
   const readAloud = useReadAloud({
-    sentences: activeSentences,
+    chunks: activeSpokenChunks,
     source: audioSource,
     language,
     speed,
@@ -286,10 +300,12 @@ export function ReaderView({
     setIsLessonPanelRevealed(false);
   }, [stepIndex, book.id]);
 
-  // If user requested "Listen to Explanation" right as explanation finished loading, start playing
+  // If user requested "Listen to Explanation" right as explanation finished streaming, start playing
   useEffect(() => {
     if (
       pendingPlayExplanationRef.current &&
+      !isExplainLoading &&
+      !isExplainStreaming &&
       explanation &&
       audioSource === "explanation" &&
       explanationSpokenItems.length > 0
@@ -297,7 +313,7 @@ export function ReaderView({
       pendingPlayExplanationRef.current = false;
       readAloud.playFromSentence(0);
     }
-  }, [audioSource, explanation, explanationSpokenItems.length, readAloud]);
+  }, [audioSource, explanation, explanationSpokenItems.length, isExplainLoading, isExplainStreaming, readAloud]);
 
   // If user requested "Listen to Lesson Aloud" right as lesson finished loading, start playing
   useEffect(() => {
@@ -836,6 +852,7 @@ export function ReaderView({
                 spokenItems={explanationSpokenItems}
                 language={language}
                 isLoading={isExplainLoading}
+                isStreaming={isExplainStreaming}
                 error={explainError}
                 activeSpokenIndex={readAloud.activeSentenceIndex}
                 isReadingExplanation={audioSource === "explanation"}
@@ -1065,7 +1082,7 @@ export function ReaderView({
         isPlaying={readAloud.isPlaying}
         isLoadingAudio={readAloud.isLoadingAudio}
         activeSentenceIndex={readAloud.activeSentenceIndex}
-        totalSentences={activeSentences.length}
+        totalSentences={activeSpokenChunks.length}
         canPrevStep={stepIndex > 0}
         canNextStep={stepIndex < totalSteps - 1}
         error={readAloud.error}

@@ -1,19 +1,54 @@
 import type { ChapterLesson, StepExplanation } from "../types/book";
 
+export interface SpokenChunk {
+  text: string;
+  pauseAfterMs: number;
+  isParagraphEnd: boolean;
+}
+
 export interface ParagraphSentence {
   globalIndex: number;
   paragraphIndex: number;
   text: string;
+  pauseAfterMs: number;
+  isParagraphEnd: boolean;
 }
 
 export interface ExplanationSpokenItem {
   globalIndex: number;
   sectionKey: string;
   text: string;
+  pauseAfterMs: number;
+  isParagraphEnd: boolean;
 }
 
 const ABBREVIATION_PLACEHOLDER = "___DOT___";
 const ABBREVIATIONS = /\b(Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|Fig|No|Ch)\./gi;
+
+/**
+ * Computes natural human storytelling pause duration after a sentence:
+ * - Paragraph / section break: 900ms
+ * - Question (?) or Exclamation (!): 550ms
+ * - Full stop (.) or Bengali dari (।): 480ms
+ */
+export function computeSentencePauseMs(sentence: string, isParagraphEnd: boolean): number {
+  if (isParagraphEnd) return 900;
+  const trimmed = sentence.trim().replace(/["'”’)\]]+$/, "");
+  if (/[?!]$/.test(trimmed)) return 550;
+  return 480;
+}
+
+/**
+ * Splits a single sentence into comma/semicolon/em-dash clauses for Browser Web Speech fallback,
+ * enabling deliberate 250ms pauses at commas while keeping sentence highlighting unified.
+ */
+export function splitSentenceAtCommas(sentence: string): string[] {
+  const parts = sentence
+    .split(/(?<=[,;—–])\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.length > 0 ? parts : [sentence.trim()];
+}
 
 export function splitParagraphIntoSentences(paragraph: string): string[] {
   const trimmed = paragraph.trim();
@@ -24,9 +59,10 @@ export function splitParagraphIntoSentences(paragraph: string): string[] {
     (match) => match.slice(0, -1) + ABBREVIATION_PLACEHOLDER
   );
 
-  // Split after English sentence-ending punctuation or Bengali danda (।)
+  // Split reliably after English sentence punctuation (.!?) or Bengali dari (।),
+  // handling optional closing quotes/brackets and whitespace or line breaks.
   const rawParts = protectedText
-    .split(/(?<=[.!?।]["'”’)\]]*)\s+/)
+    .split(/(?<=[.!?।]["'”’)\]]*)(?:\s+|\n+)|(?<=।)(?=[^\s"'”’)\]])/)
     .map((s) => s.replace(new RegExp(ABBREVIATION_PLACEHOLDER, "g"), ".").trim())
     .filter(Boolean);
 
@@ -48,11 +84,14 @@ export function splitTextIntoParagraphSentences(text: string): {
 
   rawParagraphs.forEach((para, paragraphIndex) => {
     const sentences = splitParagraphIntoSentences(para);
-    const items: ParagraphSentence[] = sentences.map((sentenceText) => {
+    const items: ParagraphSentence[] = sentences.map((sentenceText, sIdx) => {
+      const isParagraphEnd = sIdx === sentences.length - 1;
       const item: ParagraphSentence = {
         globalIndex,
         paragraphIndex,
         text: sentenceText,
+        isParagraphEnd,
+        pauseAfterMs: computeSentencePauseMs(sentenceText, isParagraphEnd),
       };
       flat.push(item);
       globalIndex += 1;
@@ -74,14 +113,17 @@ export function buildExplanationSpokenItems(
 
   const pushBlock = (sectionKey: string, text: string) => {
     const sentences = splitParagraphIntoSentences(text);
-    for (const sentence of sentences) {
+    sentences.forEach((sentence, sIdx) => {
+      const isParagraphEnd = sIdx === sentences.length - 1;
       items.push({
         globalIndex: idx,
         sectionKey,
         text: sentence,
+        isParagraphEnd,
+        pauseAfterMs: computeSentencePauseMs(sentence, isParagraphEnd),
       });
       idx += 1;
-    }
+    });
   };
 
   if (explanation.greeting) pushBlock("greeting", explanation.greeting);
@@ -112,14 +154,17 @@ export function buildChapterLessonSpokenItems(
 
   const pushBlock = (sectionKey: string, text: string) => {
     const sentences = splitParagraphIntoSentences(text);
-    for (const sentence of sentences) {
+    sentences.forEach((sentence, sIdx) => {
+      const isParagraphEnd = sIdx === sentences.length - 1;
       items.push({
         globalIndex: idx,
         sectionKey,
         text: sentence,
+        isParagraphEnd,
+        pauseAfterMs: computeSentencePauseMs(sentence, isParagraphEnd),
       });
       idx += 1;
-    }
+    });
   };
 
   if (lesson.warmOpening) pushBlock("opening", lesson.warmOpening);

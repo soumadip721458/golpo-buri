@@ -1,5 +1,4 @@
 import {
-  Loader2,
   Pause,
   Play,
   SkipBack,
@@ -175,21 +174,21 @@ export function AudioPlayerBar({
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? "Pause read aloud" : "Play read aloud"}
-            className="inline-flex h-10 min-w-[104px] items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium whitespace-nowrap transition-colors cursor-pointer"
+            className="inline-flex h-10 min-w-[112px] items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium whitespace-nowrap transition-colors cursor-pointer"
             style={{
               backgroundColor: "var(--gb-accent)",
               color: "var(--gb-accent-ink)",
             }}
           >
-            {isLoadingAudio ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Speaking…</span>
-              </>
-            ) : isPlaying ? (
+            {isPlaying ? (
               <>
                 <Pause className="h-4 w-4" />
                 <span>Pause</span>
+              </>
+            ) : isLoadingAudio ? (
+              <>
+                <Volume2 className="h-4 w-4 animate-pulse" />
+                <span>Speaking…</span>
               </>
             ) : (
               <>
@@ -216,10 +215,10 @@ export function AudioPlayerBar({
 
           <span
             className="hidden text-xs tabular-nums whitespace-nowrap md:inline-block ml-1"
-            style={{ color: "var(--gb-ink-muted)" }}
+            style={{ color: isPlaying ? "var(--gb-accent)" : "var(--gb-ink-muted)" }}
           >
             {activeSentenceIndex !== null
-              ? `Sentence ${activeSentenceIndex + 1} / ${totalSentences}`
+              ? `${isPlaying ? "Speaking… · " : ""}Sentence ${activeSentenceIndex + 1} / ${totalSentences}`
               : totalSentences > 0
                 ? `${totalSentences} sentences`
                 : "Ready"}

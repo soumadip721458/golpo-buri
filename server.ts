@@ -431,14 +431,37 @@ async function startServer() {
       }
 
       const trimmedText = text.trim().slice(0, 1200);
+      const hasDialogue = /["“”‘’]/.test(trimmedText);
+      const isQuestion = /\?["'”’)\]]*$/.test(trimmedText);
+      const isExclamation = /!["'”’)\]]*$/.test(trimmedText);
+      const hasCommas = /[,;—–]/.test(trimmedText);
+
       const basePersona =
-        "Consistent warm, gentle, affectionate elderly Bengali grandmother storyteller (Golpo Buri) with a soft, soothing female voice and relaxed bedtime-story pacing";
-      const style =
+        "Warm, affectionate elderly Bengali grandmother storyteller (Golpo Buri) with a soothing, expressive female voice—never monotone or robotic";
+
+      const cadenceCues = [
+        "Narrate with natural human storytelling rhythm and gentle musical intonation.",
+        hasCommas
+          ? "Take a deliberate, natural 250ms breath pause at every comma, semicolon, or dash."
+          : "Speak with unhurried, cozy bedside-story phrasing.",
+        hasDialogue
+          ? "Bring spoken dialogue to life with tender character expression and subtle vocal warmth."
+          : "Soften your voice gently on emotional or reflective lines.",
+        isQuestion
+          ? "Lift your pitch softly and curiously at the question mark."
+          : isExclamation
+            ? "Add warm, gentle wonder and expressive emphasis to the exclamation."
+            : "Settle smoothly and warmly at the end of the sentence.",
+      ];
+
+      const modeNuance =
         mode === "lesson"
-          ? `${basePersona}, sharing a heartfelt chapter moral calmly and lovingly`
+          ? "Share this chapter moral lovingly and thoughtfully as a cherished life lesson."
           : mode === "explanation"
-            ? `${basePersona}, explaining ideas simply and patiently with gentle warmth`
-            : `${basePersona}, narrating a storybook passage smoothly and clearly`;
+            ? "Explain patiently and lovingly as if guiding a curious grandchild."
+            : "Read this story line with vivid literary warmth and calm emotion.";
+
+      const style = `${basePersona}. ${modeNuance} ${cadenceCues.join(" ")}`;
 
       const response = await withRetry(() =>
         ttsAi.models.generateContent({
@@ -480,6 +503,162 @@ async function startServer() {
     } catch (err) {
       const formatted = formatApiError(err);
       return res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 5b. Progressive Word-by-Word Streaming Explanation (SSE)
+  app.post("/api/explain-stream", async (req, res) => {
+    const { bookTitle, chapterTitle, stepText, language = "english" } = req.body as {
+      bookTitle?: string;
+      chapterTitle?: string;
+      stepText?: string;
+      language?: ExplanationLanguage;
+    };
+
+    if (!stepText || typeof stepText !== "string" || !stepText.trim()) {
+      return res.status(400).json({ error: "Passage text is required for explanation." });
+    }
+
+    const validLang: ExplanationLanguage =
+      language === "bengali" || language === "hinglish" || language === "english"
+        ? language
+        : "english";
+
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+
+    const sendEvent = (payload: Record<string, unknown>) => {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+      const systemInstruction =
+        "You are Golpo Buri (গল্প বুড়ি), a gentle, wise, affectionate storyteller and study companion. " +
+        "Break down the passage into simple step-by-step points with one relatable real-life example, simple meanings for tricky words, and one memorable takeaway. " +
+        "Respond immediately using EXACTLY these section tags on their own lines so the reader can read word-by-word as you speak:\n" +
+        "[GREETING]\n<1 warm welcoming sentence>\n" +
+        "[SUMMARY]\n<1-2 plain sentences explaining the core idea>\n" +
+        "[STEPS]\n- <Short Step Title>: <Simple 1-2 sentence explanation>\n(write 3 to 4 concise bullet points)\n" +
+        "[EXAMPLE]\n<2-3 sentences with a relatable everyday real-life example>\n" +
+        "[TERMS]\n- <Term>: <Simple everyday meaning>\n(write 2 to 3 key terms)\n" +
+        "[TAKEAWAY]\n<1 memorable takeaway sentence>\n\n" +
+        "Keep every line crisp, warm, and natural to read aloud. Do NOT wrap output in code fences. " +
+        getLanguageDirective(validLang);
+
+      const prompt = `Book: "${bookTitle || "Untitled Book"}"\nSection: "${chapterTitle || "Passage"}"\n\nPassage:\n"""\n${stepText.slice(0, 6000)}\n"""`;
+
+      const stream = await ai.models.generateContentStream({
+        model: "gemini-4-hydrogen",
+        contents: prompt,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+
+      for await (const chunk of stream) {
+        const text = chunk.text;
+        if (text) {
+          sendEvent({ chunk: text });
+        }
+      }
+
+      sendEvent({ done: true, language: validLang });
+      res.end();
+    } catch (err) {
+      const formatted = formatApiError(err);
+      sendEvent({ error: formatted.message });
+      res.end();
+    }
+  });
+
+  // 5c. Low-Latency Streaming Gemini TTS (Raw 24kHz 16-bit LE PCM chunks via SSE)
+  app.post("/api/tts-stream", async (req, res) => {
+    const { text, mode = "explanation" } = req.body as {
+      text?: string;
+      mode?: "original" | "explanation" | "lesson";
+    };
+
+    if (!text || typeof text !== "string" || !text.trim()) {
+      return res.status(400).json({ error: "Text is required for speech synthesis." });
+    }
+
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+
+    const sendEvent = (payload: Record<string, unknown>) => {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    try {
+      const trimmedText = text.trim().slice(0, 1200);
+      const hasDialogue = /["“”‘’]/.test(trimmedText);
+      const isQuestion = /\?["'”’)\]]*$/.test(trimmedText);
+      const isExclamation = /!["'”’)\]]*$/.test(trimmedText);
+      const hasCommas = /[,;—–]/.test(trimmedText);
+
+      const basePersona =
+        "Warm, affectionate elderly Bengali grandmother storyteller (Golpo Buri) with a soothing, expressive female voice—never monotone or robotic";
+      const cadence = [
+        "Narrate with natural human storytelling rhythm and gentle intonation.",
+        hasCommas ? "Take a natural 250ms breath pause at every comma or dash." : "",
+        hasDialogue ? "Add tender vocal warmth for spoken dialogue." : "Soften on emotional lines.",
+        isQuestion
+          ? "Lift your pitch gently at the question mark."
+          : isExclamation
+            ? "Deliver with warm storytelling wonder."
+            : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const modeNuance =
+        mode === "lesson"
+          ? "Share this chapter moral lovingly as a cherished life lesson."
+          : mode === "explanation"
+            ? "Explain patiently as if guiding a curious grandchild."
+            : "Read this story sentence with warm literary expression.";
+
+      const responseStream = await ttsAi.models.generateContentStream({
+        model: "gemini-3.8-flash-lite-tts",
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: trimmedText,
+                speechMetadata: { style: `${basePersona}. ${modeNuance} ${cadence}` },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: "Kore" },
+            },
+          },
+        },
+      });
+
+      for await (const chunk of responseStream) {
+        const pcmBase64 = chunk.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        if (pcmBase64) {
+          sendEvent({ pcm: pcmBase64 });
+        }
+      }
+
+      sendEvent({ done: true });
+      res.end();
+    } catch (err) {
+      const formatted = formatApiError(err);
+      sendEvent({ error: formatted.message });
+      res.end();
     }
   });
 
