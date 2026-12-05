@@ -1,0 +1,6 @@
+{
+  "name": "Golpo Buri (গল্প বুড়ি)",
+  "description": "Your AI Storyteller & Study Companion — a warm, distraction-free book reading and audio companion with step-by-step simplified explanations in Bengali, English, and Hinglish.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
